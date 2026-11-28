@@ -163,17 +163,35 @@ def _ingest_logs(logs_dir: Path, variant_name: str | None = None) -> None:
     import yaml
     from datetime import date as _date
 
+    from plombiere.local_sync import ceci_file_type as ft_ops
     from plombiere.local_sync import ceci_pipeline_instance as inst_ops
     from plombiere.local_sync import ceci_pipeline_variant as variant_ops
     from plombiere.local_sync import ceci_stage as stage_ops
+    from tisserande.local_sync import edge_template as et_ops
+    from tisserande.local_sync import node_template as nt_ops
     from tisserande.local_sync.associations import association as assoc_ops
     from tisserande.local_sync.edges import edge as edge_ops
     from tisserande.local_sync.nodes import node as node_ops
 
-    # Build stage-name → template id lookup from whatever is now in the DB
+    # Build stage-name → template id lookup
     stage_templates: dict[str, int] = {
         s.name: s.id_ for s in stage_ops.get_rows() if s.name
     }
+
+    # Build file-type-name → template id lookup
+    file_type_map: dict[str, int] = {
+        ft.name: ft.id_ for ft in ft_ops.get_rows() if ft.name
+    }
+
+    # Build stage_name → input file type names via edge templates.
+    # Used when {role}_{stage_name} doesn't exist (e.g. shared external inputs).
+    nt_id_to_name: dict[int, str] = {r.id_: r.name for r in nt_ops.get_rows() if r.name}
+    stage_input_fts: dict[str, list[str]] = {}  # stage_name → [input file type names]
+    for et in et_ops.get_rows():
+        from_name = nt_id_to_name.get(et.from_id, "")
+        to_name = nt_id_to_name.get(et.to_id, "")
+        if from_name in file_type_map and to_name in stage_templates:
+            stage_input_fts.setdefault(to_name, []).append(from_name)
 
     prov_files = sorted(logs_dir.glob("*_provenance.yml"))
     if not prov_files:
@@ -242,7 +260,9 @@ def _ingest_logs(logs_dir: Path, variant_name: str | None = None) -> None:
             associated_uids.add(node_uid)
             n_assoc += 1
 
-    def _get_or_create_file(file_path: str, creator: str, description: str) -> Any:
+    def _get_or_create_file(
+        file_path: str, creator: str, description: str, node_template_id: int | None = None
+    ) -> Any:
         nonlocal n_files, n_file_reuses
         if file_path in file_cache:
             n_file_reuses += 1
@@ -252,6 +272,7 @@ def _ingest_logs(logs_dir: Path, variant_name: str | None = None) -> None:
             file_path=file_path,
             creator=creator,
             description=description,
+            node_template_id=node_template_id,
         )
         uid = file_node.uid_
         file_cache[file_path] = uid
@@ -290,13 +311,24 @@ def _ingest_logs(logs_dir: Path, variant_name: str | None = None) -> None:
         n_stage_calls += 1
 
         for role, file_path in inputs.items():
-            in_uid = _get_or_create_file(file_path, "external", f"input:{role}")
+            # Try {role}_{stage_name} first; fall back to edge-template lookup for external inputs.
+            ft_id = file_type_map.get(f"{role}_{stage_name}")
+            if ft_id is None and file_path not in file_cache:
+                candidates = stage_input_fts.get(stage_name, [])
+                # Narrow by role prefix first (handles stages with multiple input file types)
+                role_prefix = f"{role}_"
+                matching = [c for c in candidates if c.startswith(role_prefix)]
+                best = matching if matching else candidates
+                if len(best) == 1:
+                    ft_id = file_type_map[best[0]]
+            in_uid = _get_or_create_file(file_path, "external", f"input:{role}", node_template_id=ft_id)
             edge_ops.create_row(from_id=in_uid, to_id=stage_call.uid_)
             _assoc(in_uid)
             n_edges += 1
 
         for role, file_path in outputs.items():
-            out_uid = _get_or_create_file(file_path, stage_name, f"output:{role}")
+            ft_id = file_type_map.get(f"{role}_{stage_name}")
+            out_uid = _get_or_create_file(file_path, stage_name, f"output:{role}", node_template_id=ft_id)
             edge_ops.create_row(from_id=stage_call.uid_, to_id=out_uid)
             _assoc(out_uid)
             n_edges += 1

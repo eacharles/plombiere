@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+
+from dash import html
 
 # ---------------------------------------------------------------------------
 # Shared Cytoscape stylesheet
@@ -85,6 +88,52 @@ STYLESHEET: list[dict[str, Any]] = [
     },
 ]
 
+# ---------------------------------------------------------------------------
+# Shared detail-panel helpers (used by pipeline.py and variant.py)
+# ---------------------------------------------------------------------------
+
+
+def kv_row(key: str, value: Any) -> Any:
+    return html.Div(
+        [
+            html.Span(key, style={
+                "fontWeight": "600", "color": "#555", "display": "block", "marginBottom": "2px",
+            }),
+            html.Span(
+                str(value) if value is not None else "—",
+                style={"wordBreak": "break-all", "color": "#333"},
+            ),
+        ],
+        style={"padding": "6px 0", "borderBottom": "1px solid #eee"},
+    )
+
+
+def config_block(title: str, config: dict | None) -> Any | None:
+    if not config:
+        return None
+    return html.Div([
+        html.Span(title, style={
+            "fontWeight": "600", "color": "#555", "display": "block",
+            "marginTop": "10px", "marginBottom": "4px",
+        }),
+        html.Pre(
+            json.dumps(config, indent=2),
+            style={
+                "fontSize": "11px",
+                "backgroundColor": "#fff",
+                "border": "1px solid #e0e0e0",
+                "borderRadius": "3px",
+                "padding": "6px",
+                "overflowX": "auto",
+                "maxHeight": "300px",
+                "overflowY": "auto",
+                "margin": 0,
+                "color": "#333",
+            },
+        ),
+    ])
+
+
 DAG_LAYOUT: dict[str, Any] = {
     "name": "dagre",
     "rankDir": "TB",
@@ -146,6 +195,7 @@ def template_elements(
                 "python_path": stage.python_path,
                 "version": stage.version,
                 "description": stage.description,
+                "default_config": stage.default_config,
                 "overrides": overrides.get(stage.name) if overrides else None,
             },
             "classes": "stage-override" if has_override else "stage",
@@ -231,8 +281,13 @@ def instance_elements(pipeline_instance_id: UUID | str) -> list[dict[str, Any]]:
                 "label": n.name or "stage",
                 "node_type": "ceci_stage_call",
                 "name": n.name,
-                "execution_id": str(n.execution_id) if n.execution_id else None,
+                "python_path": n.python_path,
+                "version": n.version,
                 "status": status_str,
+                "start_time": str(n.start_time) if n.start_time else None,
+                "end_time": str(n.end_time) if n.end_time else None,
+                "duration_seconds": n.duration_seconds,
+                "config": n.config,
             },
             "classes": f"stage stage-{status_str}",
         })
@@ -240,27 +295,23 @@ def instance_elements(pipeline_instance_id: UUID | str) -> list[dict[str, Any]]:
     for n in file_nodes:
         nid = str(n.uid_)
         node_ids.add(nid)
-        if n.file_path:
-            label = Path(n.file_path).name
-        else:
-            label = nid[:8]
+        label = Path(n.file_path).name if n.file_path else nid[:8]
         elements.append({
             "data": {
                 "id": nid,
                 "label": label,
                 "node_type": "ceci_file",
-                "path": n.path,
-                "arg_name": n.arg_name,
-                "execution_id": str(n.execution_id) if n.execution_id else None,
+                "file_path": n.file_path,
+                "description": n.description,
             },
             "classes": "file",
         })
 
-    for e in all_edges:
+    for idx, e in enumerate(all_edges):
         src, dst = str(e.from_id), str(e.to_id)
         if src in node_ids and dst in node_ids:
             elements.append({
-                "data": {"id": str(e.id_), "source": src, "target": dst, "label": ""}
+                "data": {"id": f"e{idx}", "source": src, "target": dst, "label": ""}
             })
 
     return elements

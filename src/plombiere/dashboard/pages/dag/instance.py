@@ -7,7 +7,13 @@ import dash_cytoscape as cyto
 from dash import Input, Output, State, callback, clientside_callback, dcc, html
 
 from plombiere.backend import BackendProvider
-from plombiere.dashboard.pages.dag._builders import DAG_LAYOUT, STYLESHEET, instance_elements
+from plombiere.dashboard.pages.dag._builders import (
+    DAG_LAYOUT,
+    STYLESHEET,
+    config_block,
+    instance_elements,
+    kv_row,
+)
 
 dash.register_page(__name__, path="/dag/instance", name="Instance DAG")
 
@@ -39,20 +45,6 @@ _PLACEHOLDER = html.P(
 )
 
 
-def _kv_row(key: str, value: Any) -> Any:
-    return html.Div(
-        [
-            html.Span(key, style={
-                "fontWeight": "600", "color": "#555", "display": "block", "marginBottom": "2px",
-            }),
-            html.Span(
-                str(value) if value is not None else "—",
-                style={"wordBreak": "break-all", "color": "#333"},
-            ),
-        ],
-        style={"padding": "6px 0", "borderBottom": "1px solid #eee"},
-    )
-
 
 def layout(**kwargs: Any) -> html.Div:
     try:
@@ -66,7 +58,7 @@ def layout(**kwargs: Any) -> html.Div:
                     f"{str(i.status.value if hasattr(i.status, 'value') else i.status)}"
                     f"  ({variants.get(i.ceci_pipeline_variant_id, '')})"
                 ),
-                "value": str(i.id_),
+                "value": str(i.uid_),
             }
             for i in instances
         ]
@@ -117,7 +109,7 @@ def render_instance_dag(instance_id_str: Any) -> Any:
 
         provider = BackendProvider.get()
         instance = provider.get_ops("ceci_pipeline_instance").get_row(UUID(instance_id_str))
-        elements = instance_elements(instance.id_)
+        elements = instance_elements(instance.uid_)
         if not elements:
             return html.P("No nodes found for this instance.")
         return html.Div([
@@ -172,32 +164,39 @@ def show_instance_node_detail(node_data: dict[str, Any] | None) -> Any:
             row = provider.get_ops("ceci_stage_call").get_row(UUID(node_id_str))
             title = f"Stage: {row.name or node_id_str}"
             fields = [
-                ("id", row.id_),
+                ("uid", row.uid_),
                 ("name", row.name),
                 ("python_path", row.python_path),
                 ("version", row.version),
                 ("status", node_data.get("status")),
-                ("execution_id", row.execution_id),
+                ("start_time", row.start_time),
+                ("end_time", row.end_time),
+                ("duration_seconds", row.duration_seconds),
                 ("overrides", row.overrides),
                 ("data_registry_id", row.data_registry_id),
             ]
+            cfg = config_block("Config", row.config)
         elif node_type == "ceci_file":
             row = provider.get_ops("ceci_file").get_row(UUID(node_id_str))
-            title = f"File: {row.arg_name or node_id_str}"
+            basename = row.file_path.rsplit("/", 1)[-1] if row.file_path else node_id_str
+            title = f"File: {basename}"
             fields = [
-                ("id", row.id_),
-                ("path", row.path),
-                ("arg_name", row.arg_name),
-                ("execution_id", row.execution_id),
-                ("data_registry_id", row.data_registry_id),
+                ("uid", row.uid_),
+                ("file_path", row.file_path),
                 ("description", row.description),
+                ("creator", row.creator),
+                ("data_registry_id", row.data_registry_id),
             ]
+            cfg = None
         else:
             return _PLACEHOLDER
     except Exception as e:
         return html.P(f"Error loading details: {e}", style={"color": "red"})
 
-    return html.Div([
+    children = [
         html.H6(title, style={"marginTop": 0, "marginBottom": "10px", "color": "#333"}),
-        html.Div([_kv_row(k, v) for k, v in fields]),
-    ])
+        html.Div([kv_row(k, v) for k, v in fields]),
+    ]
+    if cfg:
+        children.append(cfg)
+    return html.Div(children)

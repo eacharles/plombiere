@@ -116,6 +116,7 @@ class CeciStageTable(ShellFunction):
     id_: Mapped[int] = mapped_column(ForeignKey("shell_function.id_"), primary_key=True)
     python_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     description: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    default_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     @classmethod
     def pydantic_create_class(cls) -> type[BaseModel]:

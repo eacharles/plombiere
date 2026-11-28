@@ -103,6 +103,7 @@ class CeciStageMixin:
 
     python_path: str | None = Field(default=None, description="Python dotted path to the stage class")
     description: str | None = Field(default=None, description="Description of this stage type")
+    default_config: dict | None = Field(default=None, description="Default configuration for this stage")
 
 
 class CeciStageCreate(ShellFunctionCreate, CeciStageMixin):

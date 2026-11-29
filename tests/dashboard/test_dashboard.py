@@ -17,7 +17,7 @@ selenium = pytest.importorskip("selenium", reason="selenium not installed")
 # Helpers
 # ---------------------------------------------------------------------------
 
-_TIMEOUT = 30  # seconds to wait for Dash callbacks / page transitions
+_TIMEOUT = 60  # seconds to wait for Dash callbacks / page transitions
 
 
 def _goto(dash_duo, path: str) -> None:

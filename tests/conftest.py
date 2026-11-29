@@ -9,6 +9,18 @@ from tisserande.tracking.decorator import reset as reset_tracking
 DB_URL = "sqlite+aiosqlite://"
 
 
+def pytest_collection_modifyitems(items):
+    """Run non-dashboard tests before dashboard (Selenium) tests.
+
+    Dashboard tests leave aiosqlite engine state that makes asyncio.run()
+    deadlock in subsequent synchronous fixtures.  Running them last avoids
+    the issue without requiring any inter-module cleanup.
+    """
+    dashboard = [i for i in items if "dashboard" in str(i.fspath)]
+    others = [i for i in items if "dashboard" not in str(i.fspath)]
+    items[:] = others + dashboard
+
+
 @pytest.fixture(autouse=True)
 def _setup_db():
     """Initialize DB for each test with in-memory SQLite."""

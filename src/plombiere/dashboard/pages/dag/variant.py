@@ -7,7 +7,13 @@ import dash_cytoscape as cyto
 from dash import Input, Output, State, callback, clientside_callback, dcc, html
 
 from plombiere.backend import BackendProvider
-from plombiere.dashboard.pages.dag._builders import DAG_LAYOUT, STYLESHEET, template_elements
+from plombiere.dashboard.pages.dag._builders import (
+    DAG_LAYOUT,
+    STYLESHEET,
+    config_block,
+    kv_row,
+    template_elements,
+)
 
 dash.register_page(__name__, path="/dag/variant", name="Variant DAG")
 
@@ -28,20 +34,6 @@ _PLACEHOLDER = html.P(
     style={"color": "#aaa", "fontStyle": "italic"},
 )
 
-
-def _kv_row(key: str, value: Any) -> Any:
-    return html.Div(
-        [
-            html.Span(key, style={
-                "fontWeight": "600", "color": "#555", "display": "block", "marginBottom": "2px",
-            }),
-            html.Span(
-                str(value) if value is not None else "—",
-                style={"wordBreak": "break-all", "color": "#333"},
-            ),
-        ],
-        style={"padding": "6px 0", "borderBottom": "1px solid #eee"},
-    )
 
 
 def layout(**kwargs: Any) -> html.Div:
@@ -151,14 +143,21 @@ def show_variant_node_detail(node_data: dict[str, Any] | None) -> Any:
     node_type = node_data.get("node_type")
     if node_type == "ceci_stage":
         title = f"Stage: {node_data.get('name', '?')}"
-        overrides = node_data.get("overrides")
         fields = [
             ("name", node_data.get("name")),
             ("python_path", node_data.get("python_path")),
             ("version", node_data.get("version")),
             ("description", node_data.get("description")),
-            ("overrides", overrides if overrides else "—"),
         ]
+        children: list[Any] = [
+            html.H6(title, style={"marginTop": 0, "marginBottom": "10px", "color": "#333"}),
+            html.Div([kv_row(k, v) for k, v in fields]),
+        ]
+        for block_title, key in [("Default Config", "default_config"), ("Overrides", "overrides")]:
+            block = config_block(block_title, node_data.get(key))
+            if block is not None:
+                children.append(block)
+        return html.Div(children)
     elif node_type == "ceci_file_type":
         title = f"File type: {node_data.get('name', '?')}"
         fields = [
@@ -167,10 +166,8 @@ def show_variant_node_detail(node_data: dict[str, Any] | None) -> Any:
             ("version", node_data.get("version")),
             ("description", node_data.get("description")),
         ]
-    else:
-        return _PLACEHOLDER
-
-    return html.Div([
-        html.H6(title, style={"marginTop": 0, "marginBottom": "10px", "color": "#333"}),
-        html.Div([_kv_row(k, v) for k, v in fields]),
-    ])
+        return html.Div([
+            html.H6(title, style={"marginTop": 0, "marginBottom": "10px", "color": "#333"}),
+            html.Div([kv_row(k, v) for k, v in fields]),
+        ])
+    return _PLACEHOLDER

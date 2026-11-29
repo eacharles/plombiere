@@ -25,3 +25,53 @@ def dashboard(port: int, debug: bool, db_url: str) -> None:  # noqa: FBT001
     """Launch the Plombiere dashboard."""
     from plombiere.app import main
     main(port=port, debug=debug, db_url=db_url)
+
+
+@cli.command(name="register-variant")
+@click.argument("pipeline_name")
+@click.argument("overrides_yaml", type=click.Path(exists=True, dir_okay=False))
+@click.option("--variant-name", default=None, help="Name for the variant (default: stem of YAML file)")
+@click.option("--version", default="1.0", show_default=True, help="Version string")
+@click.option("--description", default=None, help="Optional description")
+@click.option("--extra-description", default="", help="Extra description field")
+@click.option(
+    "--db-url",
+    default="sqlite+aiosqlite:///plombiere.db",
+    help="SQLAlchemy async database URL",
+)
+def register_variant(
+    pipeline_name: str,
+    overrides_yaml: str,
+    variant_name: str | None,
+    version: str,
+    description: str | None,
+    extra_description: str,
+    db_url: str,
+) -> None:
+    """Register a pipeline variant from OVERRIDES_YAML into the database.
+
+    PIPELINE_NAME  Name of the base CeciPipeline already in the DB.\n
+    OVERRIDES_YAML Path to a YAML file mapping stage names to config dicts.
+    """
+    from pathlib import Path
+
+    import plombiere  # noqa: F401 — registers CECI tables
+    from tisserande.db.base import init_db
+
+    init_db(db_url)
+
+    from plombiere.ceci_pipeline_variant_yaml import register_pipeline_variant_from_yaml
+
+    name = variant_name or Path(overrides_yaml).stem
+    variant = register_pipeline_variant_from_yaml(
+        pipeline_name=pipeline_name,
+        overrides_yaml=overrides_yaml,
+        variant_name=name,
+        version=version,
+        description=description,
+        extra_description=extra_description,
+    )
+    click.echo(
+        f"Registered variant '{variant.name}' (id={variant.id_}) "
+        f"for pipeline '{pipeline_name}' with {len(variant.overrides)} stage overrides."
+    )

@@ -47,6 +47,7 @@ def create_sidebar() -> html.Div:
             _section_header("Provenance"),
             _nav_link("Nodes", "/crud/node"),
             _nav_link("Edges", "/crud/edge"),
+            _nav_link("Associations", "/crud/association"),
             _section_header("CECI Templates"),
             _nav_link("CECI Stages", "/crud/ceci-stage"),
             _nav_link("CECI File Types", "/crud/ceci-file-type"),

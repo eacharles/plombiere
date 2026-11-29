@@ -30,19 +30,28 @@ Usage::
 
     init_db("sqlite+aiosqlite:///my.db")
     pipeline, stages, file_types = register_pipeline_from_dot(
-        "my_pipeline.dot", name="my_pipeline", version="1.0"
+        "my_pipeline.dot", name="my_pipeline", version="1.0",
+        pipeline_yaml="pipeline.yaml",
     )
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 try:
     import pydot
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "pydot is required for DOT file parsing: pip install pydot"
+    ) from exc
+
+try:
+    import yaml
+except ImportError as exc:  # pragma: no cover
+    raise ImportError(
+        "PyYAML is required for pipeline YAML parsing: pip install pyyaml"
     ) from exc
 
 from tisserande.local_sync import assoc_template as _assoc_template_ops
@@ -55,6 +64,42 @@ from .models import CeciPipeline
 from .models.nodes import CeciFileType, CeciStage
 
 _PSEUDO_NAMES: frozenset[str] = frozenset({"graph", "node", "edge", ""})
+
+
+def _load_stage_configs(
+    pipeline_yaml: Path | str | None,
+    pipeline_config_yaml: Path | str | None,
+) -> dict[str, Any]:
+    """Return a mapping of stage name → config dict from the supplied YAML files.
+
+    If *pipeline_yaml* references a ``config`` key, that path is used as the
+    config file when *pipeline_config_yaml* is not explicitly provided.
+    Relative config paths are resolved relative to the directory of *pipeline_yaml*.
+    """
+    if pipeline_yaml is None and pipeline_config_yaml is None:
+        return {}
+
+    config_path: Path | None = None
+
+    if pipeline_config_yaml is not None:
+        config_path = Path(pipeline_config_yaml)
+    elif pipeline_yaml is not None:
+        pipeline_path = Path(pipeline_yaml)
+        with pipeline_path.open() as fh:
+            pipeline_data = yaml.safe_load(fh) or {}
+        ref = pipeline_data.get("config")
+        if ref:
+            ref_path = Path(ref)
+            config_path = ref_path if ref_path.is_absolute() else pipeline_path.parent / ref_path
+
+    if config_path is None or not config_path.exists():
+        return {}
+
+    with config_path.open() as fh:
+        raw = yaml.safe_load(fh) or {}
+
+    # Keep only entries that are dicts (stage name → config dict).
+    return {k: v for k, v in raw.items() if isinstance(v, dict)}
 
 
 def _unquote(value: str) -> str:
@@ -122,6 +167,8 @@ def register_pipeline_from_dot(
     name: str,
     version: str = "1.0",
     description: str | None = None,
+    pipeline_yaml: Path | str | None = None,
+    pipeline_config_yaml: Path | str | None = None,
 ) -> tuple[CeciPipeline, list[CeciStage], list[CeciFileType]]:
     """Parse *dot_file* and populate the full CeciPipeline template graph.
 
@@ -137,6 +184,14 @@ def register_pipeline_from_dot(
         created from it.
     description:
         Optional free-text description stored on the ``CeciPipeline`` record.
+    pipeline_yaml:
+        Optional path to a pipeline YAML file (e.g. ``pipeline.yaml``).  Its
+        ``config`` key is used to locate the stage-config file when
+        *pipeline_config_yaml* is not provided.
+    pipeline_config_yaml:
+        Optional path to a stage-config YAML file whose top-level keys are
+        stage names and whose values are config dicts.  Takes precedence over
+        the ``config`` reference inside *pipeline_yaml*.
 
     Returns
     -------
@@ -151,6 +206,8 @@ def register_pipeline_from_dot(
 
     nodes = _collect_nodes(graph)
     edges = _collect_edges(graph)
+
+    stage_configs = _load_stage_configs(pipeline_yaml, pipeline_config_yaml)
 
     # -- Create node templates ------------------------------------------
     stages: list[CeciStage] = []
@@ -168,6 +225,7 @@ def register_pipeline_from_dot(
                 version=version,
                 python_path=_attr(node, "python_path"),
                 description=_attr(node, "description"),
+                default_config=stage_configs.get(label) or None,
             )
             stage = CeciStage.model_validate(row)
             stages.append(stage)

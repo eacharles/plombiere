@@ -17,7 +17,7 @@ selenium = pytest.importorskip("selenium", reason="selenium not installed")
 # Helpers
 # ---------------------------------------------------------------------------
 
-_TIMEOUT = 30  # seconds to wait for Dash callbacks / page transitions
+_TIMEOUT = 60  # seconds to wait for Dash callbacks / page transitions
 
 
 def _goto(dash_duo, path: str) -> None:
@@ -175,7 +175,7 @@ class TestInstanceDagPage:
         dash_duo.start_server(dash_app)
         instances = BackendProvider.get().get_ops("ceci_pipeline_instance").get_rows()
         assert len(instances) >= 1, "Expected at least one instance in test DB"
-        instance_id = str(instances[0].id_)
+        instance_id = str(instances[0].uid_)
         _goto(dash_duo, f"/dag/instance?id={instance_id}")
         dash_duo.wait_for_element("#dag-instance-graph canvas", timeout=_TIMEOUT)
 

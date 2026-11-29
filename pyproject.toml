@@ -86,7 +86,7 @@ all = [
 
 
 [project.scripts]
-plombiere-dashboard = "plombiere.cli.dashboard:cli"
+plombiere = "plombiere.cli.dashboard:cli"
 
 [project.urls]
 Source = "https://github.com/eacharles/plombiere"

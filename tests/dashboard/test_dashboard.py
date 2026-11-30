@@ -172,10 +172,11 @@ class TestInstanceDagPage:
         """Navigate directly to the instance DAG via URL param — graph should render."""
         from plombiere.backend import BackendProvider
 
-        dash_duo.start_server(dash_app)
         instances = BackendProvider.get().get_ops("ceci_pipeline_instance").get_rows()
         assert len(instances) >= 1, "Expected at least one instance in test DB"
         instance_id = str(instances[0].uid_)
+
+        dash_duo.start_server(dash_app)
         _goto(dash_duo, f"/dag/instance?id={instance_id}")
         dash_duo.wait_for_element("#dag-instance-graph canvas", timeout=_TIMEOUT)
 

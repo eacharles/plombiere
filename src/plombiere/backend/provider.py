@@ -61,11 +61,15 @@ class BackendProvider:
     def initialize(self) -> None:
         import asyncio
         import sqlalchemy as sa
+        from sqlalchemy.pool import NullPool
         from tisserande.db.base import Base, close_db, init_db
 
         # Close any previously open async engine before reinitialising.
         asyncio.run(close_db())
-        init_db(self._settings.db_url)
+        # NullPool: each asyncio.run() gets a fresh connection; prevents deadlocks
+        # when multiple event loops (pytest thread + Flask worker threads) share the
+        # same aiosqlite engine — pooled connections are bound to the creating loop.
+        init_db(self._settings.db_url, poolclass=NullPool)
 
         # Use a temporary sync engine for DDL only — avoids event-loop conflicts
         # with macon's async engine that init_db() sets up for DML.

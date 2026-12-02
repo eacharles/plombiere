@@ -4,6 +4,9 @@ from importlib.metadata import version as _pkg_version
 
 import click
 
+from plombiere.cli.local import local
+from plombiere.cli.remote import remote
+
 __version__ = _pkg_version("plombiere")
 
 
@@ -11,6 +14,10 @@ __version__ = _pkg_version("plombiere")
 @click.version_option(__version__)
 def cli() -> None:
     """Plombiere provenance dashboard."""
+
+
+cli.add_command(local)
+cli.add_command(remote)
 
 
 @cli.command(name="dashboard")
@@ -74,4 +81,35 @@ def register_variant(
     click.echo(
         f"Registered variant '{variant.name}' (id={variant.id_}) "
         f"for pipeline '{pipeline_name}' with {len(variant.overrides)} stage overrides."
+    )
+
+
+@cli.command(name="serve")
+@click.option("--host", default="0.0.0.0", show_default=True, help="Host to bind to")
+@click.option("--port", default=8000, type=int, show_default=True, help="API server port")
+@click.option("--reload/--no-reload", default=False, show_default=True, help="Enable auto-reload")
+@click.option(
+    "--db-url",
+    default="sqlite+aiosqlite:///plombiere.db",
+    envvar="PLOMBIERE_DB_URL",
+    show_default=True,
+    help="SQLAlchemy async database URL",
+)
+def serve(host: str, port: int, reload: bool, db_url: str) -> None:  # noqa: FBT001
+    """Start the plombiere API server (FastAPI + uvicorn).
+
+    Exposes REST endpoints for all plombiere and tisserande tables.
+    The remote CLI subcommand talks to this server.
+    """
+    import os
+
+    import uvicorn
+
+    os.environ["PLOMBIERE_DB_URL"] = db_url
+    uvicorn.run(
+        "plombiere.router.app:create_app",
+        host=host,
+        port=port,
+        reload=reload,
+        factory=True,
     )
